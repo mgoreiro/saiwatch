@@ -1,0 +1,14 @@
+[Unit]
+Description=saiwatch - monitor de SAI por Telegram
+After=network-online.target nut-server.service apcupsd.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -m saiwatch -c /etc/saiwatch.ini
+WorkingDirectory=/opt/saiwatch
+StateDirectory=saiwatch
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
