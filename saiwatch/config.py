@@ -31,6 +31,27 @@ class Config:
     shutdown_on_low_battery: bool = True
     shutdown_grace: int = 60
     shutdown_dry_run: bool = False
+    report_enabled: bool = True
+    report_weekday: int = 0   # 0 = lunes
+    report_hour: int = 9
+
+
+_WEEKDAYS = {
+    "mon": 0, "lun": 0, "lunes": 0, "tue": 1, "mar": 1, "martes": 1,
+    "wed": 2, "mie": 2, "mié": 2, "miercoles": 2, "miércoles": 2,
+    "thu": 3, "jue": 3, "jueves": 3, "fri": 4, "vie": 4, "viernes": 4,
+    "sat": 5, "sab": 5, "sáb": 5, "sabado": 5, "sábado": 5,
+    "sun": 6, "dom": 6, "domingo": 6,
+}
+
+
+def parse_weekday(v: str) -> int:
+    v = str(v).strip().lower()
+    if v.isdigit() and 0 <= int(v) <= 6:
+        return int(v)
+    if v in _WEEKDAYS:
+        return _WEEKDAYS[v]
+    raise SystemExit(f"[report] weekday inválido: {v!r} (usa lunes..domingo, mon..sun o 0-6)")
 
 
 def _bool(v) -> bool:
@@ -73,4 +94,8 @@ def load_config(path: str | None = None) -> Config:
     cfg.shutdown_on_low_battery = _bool(sd.get("on_low_battery", "true"))
     cfg.shutdown_grace = max(10, int(sd.get("grace_seconds", 60)))
     cfg.shutdown_dry_run = _bool(sd.get("dry_run", "false"))
+    rp = cp["report"] if "report" in cp else {}
+    cfg.report_enabled = _bool(rp.get("weekly", "true"))
+    cfg.report_weekday = parse_weekday(rp.get("weekday", "lunes"))
+    cfg.report_hour = max(0, min(23, int(rp.get("hour", 9))))
     return cfg

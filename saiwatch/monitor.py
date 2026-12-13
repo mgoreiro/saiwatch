@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime, timedelta
 from dataclasses import dataclass
 from typing import Optional
 
@@ -137,4 +138,50 @@ def format_summary(events, days: int, since_ts: Optional[int]) -> str:
         lines.append(f"Tiempo total sin red: {fmt_duration(sum(durs))}")
         lines.append(f"Corte más largo: {fmt_duration(max(durs))}")
     lines.append(f"Último corte: {fmt_ts(cortes[-1][0])}")
+    return "\n".join(lines)
+
+
+def last_scheduled(now: float, weekday: int, hour: int) -> float:
+    """Última ocurrencia (hora local) de `weekday` a las `hour`:00 que no sea posterior a `now`."""
+    dt = datetime.fromtimestamp(now)
+    cand = dt.replace(hour=hour, minute=0, second=0, microsecond=0) - timedelta(days=(dt.weekday() - weekday) % 7)
+    if cand > dt:
+        cand -= timedelta(days=7)
+    return cand.timestamp()
+
+
+def format_weekly(events, samples, now: float, days: int = 7) -> str:
+    """events: [(ts, kind, charge, duration_s)]; samples: [(ts, charge, on_battery)] de los últimos `days` días."""
+    start = now - days * 86400
+    fmt = lambda t: time.strftime("%d/%m", time.localtime(t))  # noqa: E731
+    lines = [f"📅 Resumen semanal ({fmt(start)} – {fmt(now)})"]
+
+    cortes = [e for e in events if e[1] == "corte"]
+    durs = [e[3] for e in events if e[1] == "red_ok" and e[3] is not None]
+    if not cortes:
+        lines.append("Cortes de corriente: 0 🎉")
+    else:
+        lines.append(f"Cortes de corriente: {len(cortes)}")
+        if durs:
+            lines.append(f"Tiempo total sin red: {fmt_duration(sum(durs))}")
+            lines.append(f"Corte más largo: {fmt_duration(max(durs))}")
+
+    if len(samples) >= 10:
+        ob = sum(1 for s in samples if s[2])
+        lines.append(f"Red eléctrica disponible: {100 * (1 - ob / len(samples)):.2f} %")
+    charges = [s[1] for s in samples if s[1] is not None]
+    if charges:
+        lines.append(f"Batería mínima: {min(charges):.0f}%")
+
+    low = sum(1 for e in events if e[1] == "bateria_baja")
+    crit = sum(1 for e in events if e[1] == "bateria_critica")
+    shut = sum(1 for e in events if e[1] == "apagado")
+    if low:
+        lines.append(f"Avisos de batería baja: {low}")
+    if crit:
+        lines.append(f"Batería crítica: {crit}")
+    if shut:
+        lines.append(f"Apagados automáticos: {shut}")
+    if not samples:
+        lines.append("(Aún no hay muestras suficientes de la semana.)")
     return "\n".join(lines)

@@ -18,6 +18,8 @@ from .monitor import (
     format_history,
     format_status,
     format_summary,
+    format_weekly,
+    last_scheduled,
 )
 from .shutdown import Guard, run_shutdown
 from .store import Store
@@ -31,6 +33,7 @@ COMMANDS = [
     ("grafica", "Gráfica de batería (ej. /grafica 7d)"),
     ("historial", "Últimos eventos"),
     ("resumen", "Resumen de cortes"),
+    ("semanal", "Resumen de los últimos 7 días"),
     ("apagado", "Estado del apagado automático"),
     ("id", "Tu chat id"),
     ("ayuda", "Ayuda"),
@@ -42,6 +45,7 @@ HELP = (
     "/grafica [1h|6h|24h|7d] - gráfica de la batería\n"
     "/historial [n] - últimos n eventos\n"
     "/resumen - resumen de cortes\n"
+    "/semanal - resumen de los últimos 7 días\n"
     "/apagado - estado del apagado automático\n"
     "/id - tu chat id\n\n"
     "Recibirás avisos automáticos de corte de corriente, vuelta de la red, "
@@ -88,6 +92,23 @@ def emit(ctx, kind: str, text: str, charge=None, duration_s=None, markup=None):
     notify(ctx, text, markup)
 
 
+def deliver_weekly(ctx, chat_ids, now: float, markup=None):
+    start = int(now) - 7 * 86400
+    text = format_weekly(ctx.store.events_since(start), ctx.store.samples_since(start), now)
+    samples = ctx.store.samples_since(start)
+    png = None
+    if len(samples) >= 2:
+        png = charts.render(samples, start, int(now), gap=max(300, ctx.cfg.sample_interval * 5))
+    for cid in chat_ids:
+        try:
+            if png:
+                ctx.bot.send_photo(cid, png, text, markup)
+            else:
+                ctx.bot.send(cid, text, markup)
+        except TelegramError as e:
+            log.warning("No se pudo enviar el resumen semanal a %s: %s", cid, e)
+
+
 def handle_guard(ctx, act, cur):
     cfg = ctx.cfg
     sim = "🧪 SIMULACIÓN: " if cfg.shutdown_dry_run else ""
@@ -118,6 +139,7 @@ def monitor_loop(ctx):
     comms_lost = False
     outage_start = None
     guard = ctx.guard
+    last_report = float(store.get_meta("last_weekly") or time.time())
     last_sample = 0.0
     last_prune = 0.0
 
@@ -146,6 +168,12 @@ def monitor_loop(ctx):
                     outage_start = None
             prev = cur
             handle_guard(ctx, guard.step(now, cur), cur)
+
+            if cfg.report_enabled and last_scheduled(now, cfg.report_weekday, cfg.report_hour) > last_report:
+                last_report = now
+                store.set_meta("last_weekly", str(now))
+                log.info("Enviando resumen semanal")
+                deliver_weekly(ctx, cfg.chat_ids, now)
 
             if now - last_sample >= cfg.sample_interval:
                 last_sample = now
@@ -223,6 +251,10 @@ def action_summary(ctx, chat):
     ctx.bot.send(chat, format_summary(events, days, ctx.store.first_ts()), STATUS_MARKUP)
 
 
+def action_week(ctx, chat):
+    deliver_weekly(ctx, [chat], time.time(), STATUS_MARKUP)
+
+
 def action_shutdown(ctx, chat):
     ctx.bot.send(chat, ctx.guard.describe(time.time()), STATUS_MARKUP)
 
@@ -244,6 +276,8 @@ def run_action(ctx, chat, data: str, msg_id=None):
         action_history(ctx, chat, arg)
     elif name == "sum":
         action_summary(ctx, chat)
+    elif name == "week":
+        action_week(ctx, chat)
     elif name == "shut":
         action_shutdown(ctx, chat)
     elif name == "shut_cancel":
@@ -252,7 +286,7 @@ def run_action(ctx, chat, data: str, msg_id=None):
 
 COMMAND_ACTIONS = {
     "/estado": "status", "/status": "status", "/menu": "status",
-    "/grafica": "chart", "/historial": "hist", "/resumen": "sum", "/apagado": "shut",
+    "/grafica": "chart", "/historial": "hist", "/resumen": "sum", "/apagado": "shut", "/semanal": "week",
 }
 
 

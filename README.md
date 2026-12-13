@@ -9,6 +9,7 @@ Monitoriza un SAI (UPS) conectado por USB y avisa por un bot de Telegram. Funcio
 - Batería por debajo de un umbral (`low_battery_percent`, 30 % por defecto).
 - Batería crítica.
 - Pérdida y recuperación de la comunicación con el SAI.
+- **Resumen semanal** automático (lunes 09:00 por defecto) con cortes, tiempo sin red, disponibilidad, batería mínima y gráfica de 7 días.
 - Opcional: **apagado automático** del equipo con batería crítica (ver más abajo).
 
 **Comandos** (también en el botón **Menú** de Telegram, con botones inline):
@@ -19,6 +20,7 @@ Monitoriza un SAI (UPS) conectado por USB y avisa por un bot de Telegram. Funcio
 | `/grafica [rango]` | Gráfica PNG de la batería. Rangos: `1h`, `6h`, `24h` (defecto), `7d`… hasta `retention_days` |
 | `/historial [n]` | Últimos `n` eventos (10 por defecto, máx. 30) |
 | `/resumen` | Cortes de los últimos `retention_days` días: nº, tiempo total sin red, el más largo y el último |
+| `/semanal` | Resumen de los últimos 7 días con gráfica (el mismo que se envía solo cada semana) |
 | `/apagado` | Estado del apagado automático (y cuenta atrás si la hay) |
 | `/id` | Devuelve tu chat id (responde a cualquiera) |
 | `/ayuda` | Lista de comandos |
@@ -127,6 +129,9 @@ Búsqueda de `config.ini`: `-c <ruta>`, `./config.ini`, `~/.config/saiwatch/conf
 | `history` | `db_path` | vacío | Vacío = `~/.local/share/saiwatch/saiwatch.db` (o `$STATE_DIRECTORY` bajo systemd) |
 | | `retention_days` | `30` | Días de histórico; límite del rango de `/grafica` y `/resumen` |
 | | `sample_interval` | `60` | Segundos entre muestras de la gráfica (mín. 10) |
+| `report` | `weekly` | `true` | Resumen semanal automático |
+| | `weekday` | `lunes` | `lunes`..`domingo`, `mon`..`sun` o `0`-`6` |
+| | `hour` | `9` | Hora local (0-23) |
 | `shutdown` | `enabled` | `false` | Activa el apagado automático |
 | | `battery_percent` | `10` | Apagar con la carga ≤ este % en batería (0 = no usar) |
 | | `on_low_battery` | `true` | Apagar también si el SAI marca batería crítica |
@@ -156,6 +161,8 @@ tests/          tests unitarios (unittest)
 ```
 
 Flujo: un hilo lee el SAI cada `poll_interval`, compara con la lectura anterior (`detect_events`), guarda eventos y muestras en SQLite y avisa por Telegram. El hilo principal hace *long polling* de `getUpdates` y atiende comandos y botones. Un fallo de la base de datos se registra pero no detiene el monitor.
+
+El resumen semanal se envía la primera vez que el servicio está activo pasada la hora programada de cada semana; el último envío se guarda en la tabla `meta` para no repetirlo tras un reinicio (y, si se instala a mitad de semana, el primero llega en la siguiente fecha programada).
 
 Eventos registrados: `inicio`, `corte`, `red_ok` (con duración), `bateria_baja`, `bateria_critica`, `sin_comunicacion`, `comunicacion_ok`, `apagado_programado`, `apagado_cancelado`, `apagado`.
 

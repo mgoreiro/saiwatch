@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS events (
     duration_s INTEGER
 );
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -85,6 +89,13 @@ class Store:
     def first_ts(self) -> Optional[int]:
         rows = self._exec("SELECT MIN(ts) FROM samples", fetch=True)
         return rows[0][0] if rows and rows[0][0] is not None else None
+
+    def get_meta(self, key: str) -> Optional[str]:
+        rows = self._exec("SELECT value FROM meta WHERE key = ?", (key,), fetch=True)
+        return rows[0][0] if rows else None
+
+    def set_meta(self, key: str, value: str):
+        self._exec("INSERT OR REPLACE INTO meta VALUES (?,?)", (key, value))
 
     def prune(self, before_ts: int):
         self._exec("DELETE FROM samples WHERE ts < ?", (int(before_ts),))

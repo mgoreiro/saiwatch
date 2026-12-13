@@ -1,11 +1,16 @@
 # Copyright (C) 2026 Miguel González Oreiro <mgoreiro@gmail.com>
 # SPDX-License-Identifier: GPL-3.0-or-later
 import struct
+import time
+from datetime import datetime
 import unittest
 import zlib
 
 from saiwatch import charts
-from saiwatch.monitor import detect_events, fmt_duration, format_history, format_status, format_summary
+from saiwatch.config import parse_weekday
+from saiwatch.monitor import (
+    detect_events, fmt_duration, format_history, format_status, format_summary, format_weekly, last_scheduled,
+)
 from saiwatch.config import Config
 from saiwatch.shutdown import Guard, build_command, should_trigger
 from saiwatch.store import Store
@@ -197,6 +202,41 @@ class ShutdownGuard(unittest.TestCase):
         cmd = build_command()
         self.assertEqual(cmd[-2:], ["-h", "now"])
         self.assertTrue(cmd[-3].endswith("shutdown"))
+
+
+class Weekly(unittest.TestCase):
+    def test_last_scheduled(self):
+        wed = datetime(2026, 12, 16, 12, 0).timestamp()           # miércoles 12:00
+        mon = datetime.fromtimestamp(last_scheduled(wed, 0, 9))
+        self.assertEqual((mon.weekday(), mon.hour, mon.day), (0, 9, 14))
+        same_day_early = datetime(2026, 12, 14, 8, 0).timestamp()  # lunes 8:00, aún no toca
+        self.assertEqual(datetime.fromtimestamp(last_scheduled(same_day_early, 0, 9)).day, 7)
+        same_day_late = datetime(2026, 12, 14, 9, 30).timestamp()
+        self.assertEqual(datetime.fromtimestamp(last_scheduled(same_day_late, 0, 9)).day, 14)
+
+    def test_parse_weekday(self):
+        self.assertEqual([parse_weekday(x) for x in ("lunes", "Sun", "3", "sábado")], [0, 6, 3, 5])
+        with self.assertRaises(SystemExit):
+            parse_weekday("xyz")
+
+    def test_format_weekly(self):
+        now = time.time()
+        samples = [(now - 3600 + i * 60, 100.0 - (i if i < 20 else 0), 5 <= i < 10) for i in range(60)]
+        ev = [(now - 100, "corte", 90.0, None), (now - 50, "red_ok", 80.0, 120), (now - 40, "bateria_baja", 25.0, None)]
+        t = format_weekly(ev, samples, now)
+        self.assertIn("Cortes de corriente: 1", t)
+        self.assertIn("2 min", t)
+        self.assertIn("91.67 %", t)
+        self.assertIn("Batería mínima: 81%", t)
+        self.assertIn("batería baja: 1", t)
+        self.assertIn("0 🎉", format_weekly([], samples, now))
+
+    def test_meta(self):
+        st = Store(":memory:")
+        self.assertIsNone(st.get_meta("k"))
+        st.set_meta("k", "1")
+        st.set_meta("k", "2")
+        self.assertEqual(st.get_meta("k"), "2")
 
 
 if __name__ == "__main__":
